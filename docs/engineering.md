@@ -15,6 +15,7 @@ The front page shows a short selection. This page has the complete lists, genera
 - Git pre-commit hook that scans the staged content and blocks a secret before the commit exists
 - Third-party actions pinned to the full commit SHA, not to a tag
 - Upgrade tested on the published beta: the app opens with the profile written by the previous version and checks that local data survives; the profile is kept only if the run is green
+- Android layout fixes proven on a real device running an older Android version (8.1), comparing the base build with the PR build; on 2026-12-02 this confirmed that the top and bottom of the app no longer sit under the system bars below Android 15
 - The .NET SDK and workload set pinned in a version file, so beta and production publish with the same runtime
 - Production published only by manual dispatch, with a typed confirmation and only commits that already passed a green beta
 - The self-hosted runner serves only push and manual-dispatch runs of the staging and main branches, never pull requests, so code from a PR cannot read the deploy secrets

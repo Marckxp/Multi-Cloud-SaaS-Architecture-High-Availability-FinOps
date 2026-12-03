@@ -9,7 +9,7 @@ The reference architecture of an early-production SaaS that **runs at zero infra
 > **Note:** the business logic and the product live in a private repository. Everything here was extracted from verified facts of the real project (`facts/`), without account identifiers or business rules. No number on this page is a marketing estimate: each one has its measurement method next to it.
 
 <!-- generated:updated:start -->
-Facts as of 2026-11-26 (package v9).
+Facts as of 2026-12-03 (package v10).
 <!-- generated:updated:end -->
 
 ## At a glance
@@ -109,11 +109,11 @@ There is no cluster to keep alive. Availability comes from three choices:
 | Layer | Technology | Role | State |
 |---|---|---|---|
 | Client | .NET 10 (domain and data libraries) | Business rules and data access in a single codebase, shared by the native app and the web app | 🟢 implemented |
-| Client | .NET MAUI Blazor Hybrid (Android and Windows) | Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI | 🟢 implemented |
+| Client | .NET MAUI Blazor Hybrid (Android and Windows) | Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI. The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft, so the Android app is not in production | 🟢 implemented |
 | Client | Blazor WebAssembly as a PWA, Tailwind CSS | Same app in the browser, with a service worker for offline use | 🟢 published |
 | On-device data | SQLite per profile, with migrations | Source of truth on the device; the app works without a network | 🟢 implemented |
 | On-device data | Outbox pattern, written in the same transaction as the change | Local queue of changes, ready to be sent to the cloud | 🟢 implemented |
-| On-device data | Versioned file export and import | Protects user data until sync exists | 🟢 implemented |
+| On-device data | Versioned file export and import | Protects user data until sync exists; warns the user when a backup file exceeds 10 MB | 🟢 implemented |
 | Identity | Firebase Authentication through the REST API | Account, session and app lock (with on-device biometrics) | 🟢 implemented |
 | Cloud data | Cloud Firestore with versioned rules and indexes | Target of upload sync and, later, of device-to-device download sync | ⚪ planned |
 | Edge | Cloudflare Workers serving static assets (no script) | Primary hosting for the web app and the landing page, with security headers generated at deploy time | 🟢 published |
