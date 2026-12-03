@@ -1,16 +1,16 @@
 {
-  "packageVersion": 9,
-  "generatedAt": "2026-11-26",
+  "packageVersion": 10,
+  "generatedAt": "2026-12-03",
   "architecture": {
     "pattern": "offline-first with a static edge and a cloud used only for identity and data",
     "summary": "The client runs entirely on the device (native or browser) with a local database. The cloud serves static files, handles identity and, in a later stage, sync. There is no application server of its own: a backend is added only when measured demand justifies it.",
     "components": [
       { "id": "core", "layer": "client", "technology": ".NET 10 (domain and data libraries)", "role": "Business rules and data access in a single codebase, shared by the native app and the web app", "state": "implemented", "connectsTo": ["local-db"] },
-      { "id": "native-app", "layer": "client", "technology": ".NET MAUI Blazor Hybrid (Android and Windows)", "role": "Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI", "state": "implemented", "connectsTo": ["core"] },
+      { "id": "native-app", "layer": "client", "technology": ".NET MAUI Blazor Hybrid (Android and Windows)", "role": "Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI. The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft, so the Android app is not in production", "state": "implemented", "connectsTo": ["core"] },
       { "id": "web-app", "layer": "client", "technology": "Blazor WebAssembly as a PWA, Tailwind CSS", "role": "Same app in the browser, with a service worker for offline use", "state": "published", "connectsTo": ["core", "edge-cloudflare", "edge-azure"] },
       { "id": "local-db", "layer": "local-data", "technology": "SQLite per profile, with migrations", "role": "Source of truth on the device; the app works without a network", "state": "implemented", "connectsTo": ["outbox"] },
       { "id": "outbox", "layer": "local-data", "technology": "Outbox pattern, written in the same transaction as the change", "role": "Local queue of changes, ready to be sent to the cloud", "state": "implemented", "connectsTo": ["firestore"] },
-      { "id": "file-backup", "layer": "local-data", "technology": "Versioned file export and import", "role": "Protects user data until sync exists", "state": "implemented" },
+      { "id": "file-backup", "layer": "local-data", "technology": "Versioned file export and import", "role": "Protects user data until sync exists; warns the user when a backup file exceeds 10 MB", "state": "implemented" },
       { "id": "identity", "layer": "identity", "technology": "Firebase Authentication through the REST API", "role": "Account, session and app lock (with on-device biometrics)", "state": "implemented" },
       { "id": "firestore", "layer": "cloud-data", "technology": "Cloud Firestore with versioned rules and indexes", "role": "Target of upload sync and, later, of device-to-device download sync", "state": "planned" },
       { "id": "edge-cloudflare", "layer": "edge", "technology": "Cloudflare Workers serving static assets (no script)", "role": "Primary hosting for the web app and the landing page, with security headers generated at deploy time", "state": "published" },
@@ -26,7 +26,7 @@
       "provider": "Cloudflare",
       "rule": "Only resources with no charge: requests to static assets have no cost and no limit.",
       "services": [
-        { "service": "Workers (static assets)", "sku": "Free", "state": "published", "role": "Primary hosting for the web app", "note": "SPA fallback configured in the Worker and HTML handling turned off, so the edge does not redirect /index.html. The headers file is generated from the security configuration at deploy time. The runtime's internationalization data file is served as application/wasm, because the edge does not compress application/octet-stream. On 2026-11-23 production was published from the main branch by the self-hosted ARM runner (post-publish verification 21 of 21), after a rollback to the previous Worker version was rehearsed in both directions. On 2026-11-26 production was published again from the main branch through the same manual workflow, with the test, publish and verify jobs green" },
+        { "service": "Workers (static assets)", "sku": "Free", "state": "published", "role": "Primary hosting for the web app", "note": "SPA fallback configured in the Worker and HTML handling turned off, so the edge does not redirect /index.html. The headers file is generated from the security configuration at deploy time. The runtime's internationalization data file is served as application/wasm, because the edge does not compress application/octet-stream. On 2026-11-23 production was published from the main branch by the self-hosted ARM runner (post-publish verification 21 of 21), after a rollback to the previous Worker version was rehearsed in both directions. On 2026-11-26 and on 2026-12-02 production was published again from the main branch through the same manual workflow, with the test, publish and verify jobs green; the 2026-12-02 release carried 39 commits from the staging branch" },
         { "service": "Workers (static assets)", "sku": "Free", "state": "published", "role": "Landing page site", "note": "Static files with security headers; the previous site, on Azure, stays up until the switch" }
       ],
       "protections": [
@@ -136,6 +136,7 @@
       "Git pre-commit hook that scans the staged content and blocks a secret before the commit exists",
       "Third-party actions pinned to the full commit SHA, not to a tag",
       "Upgrade tested on the published beta: the app opens with the profile written by the previous version and checks that local data survives; the profile is kept only if the run is green",
+      "Android layout fixes proven on a real device running an older Android version (8.1), comparing the base build with the PR build; on 2026-12-02 this confirmed that the top and bottom of the app no longer sit under the system bars below Android 15",
       "The .NET SDK and workload set pinned in a version file, so beta and production publish with the same runtime",
       "Production published only by manual dispatch, with a typed confirmation and only commits that already passed a green beta",
       "The self-hosted runner serves only push and manual-dispatch runs of the staging and main branches, never pull requests, so code from a PR cannot read the deploy secrets",
