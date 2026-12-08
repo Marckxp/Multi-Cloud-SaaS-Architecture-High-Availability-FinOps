@@ -15,3 +15,5 @@ Generated from `facts/decisions/`; never edited by hand. Each record has the con
 | [0009](0009-production-by-manual-dispatch-only.md) | Production ships only by manual dispatch, after a green beta | accepted |
 | [0010](0010-pinned-sdk-and-workloads.md) | .NET SDK and workloads pinned in a version file | accepted |
 | [0011](0011-on-demand-agent-blocked-from-production.md) | On-demand autonomous agent on the VM, blocked from production | accepted, acceptance tests still to be recorded |
+| [0012](0012-reference-data-as-static-file.md) | Reference data ships as a static file, not as a database or object storage | accepted |
+| [0013](0013-spend-cap-on-beta-only.md) | A programmatic spend cap on beta, alerts only on production | accepted |

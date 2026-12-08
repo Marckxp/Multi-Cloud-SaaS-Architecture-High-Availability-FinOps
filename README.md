@@ -9,7 +9,7 @@ The reference architecture of an early-production SaaS that **runs at zero infra
 > **Note:** the business logic and the product live in a private repository. Everything here was extracted from verified facts of the real project (`facts/`), without account identifiers or business rules. No number on this page is a marketing estimate: each one has its measurement method next to it.
 
 <!-- generated:updated:start -->
-Facts as of 2026-12-03 (package v10).
+Facts as of 2026-12-08 (package v11).
 <!-- generated:updated:end -->
 
 ## At a glance
@@ -17,8 +17,8 @@ Facts as of 2026-12-03 (package v10).
 <!-- generated:glance:start -->
 | What | Value | How it was obtained |
 |---|---|---|
-| Architecture decisions recorded | 11 | One file per decision in [`docs/adr/`](docs/adr/), with context, decision, consequences and alternatives |
-| Automated test cases | 3,264 | Sum of the 6 suites in [Quality](#quality) |
+| Architecture decisions recorded | 13 | One file per decision in [`docs/adr/`](docs/adr/), with context, decision, consequences and alternatives |
+| Automated test cases | 3,978 | Sum of the 7 suites in [Quality](#quality) |
 | first visit to the web app | 4.08 MB (brotli) | Measured in the browser: about 80 requests |
 | repeat visit with the service worker | 7 KB | Measured in the browser |
 | active users that fit in SWA Free | 7,800 MAU | 100 GB/month divided by the bandwidth per user |
@@ -46,6 +46,7 @@ flowchart LR
   subgraph c_local_data["On-device data"]
     local_db["SQLite per profile, with migrations"]:::implemented
     outbox["Outbox pattern, written in the same transaction as the change"]:::implemented
+    reference_data["Compressed read-only SQLite file, built offline from public datasets and downloaded by the client"]:::published
     file_backup["Versioned file export and import"]:::implemented
   end
   subgraph c_edge["Edge"]
@@ -56,7 +57,7 @@ flowchart LR
     identity["Firebase Authentication through the REST API"]:::implemented
   end
   subgraph c_cloud_data["Cloud data"]
-    firestore["Cloud Firestore with versioned rules and indexes"]:::planned
+    firestore["Cloud Firestore with versioned rules and indexes"]:::published
   end
   subgraph c_compute["Compute"]
     minimal_server["Cloud Functions (production and beta)"]:::published
@@ -75,7 +76,7 @@ flowchart LR
   web_app --> edge_cloudflare
   web_app --> edge_azure
   local_db --> outbox
-  outbox -.-> firestore
+  outbox --> firestore
   classDef published fill:#1f883d,color:#fff,stroke:#116329
   classDef implemented fill:#2da44e,color:#fff,stroke:#1a7f37
   classDef in_test fill:#bf8700,color:#fff,stroke:#9a6700
@@ -109,14 +110,15 @@ There is no cluster to keep alive. Availability comes from three choices:
 | Layer | Technology | Role | State |
 |---|---|---|---|
 | Client | .NET 10 (domain and data libraries) | Business rules and data access in a single codebase, shared by the native app and the web app | 🟢 implemented |
-| Client | .NET MAUI Blazor Hybrid (Android and Windows) | Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI. The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft, so the Android app is not in production | 🟢 implemented |
+| Client | .NET MAUI Blazor Hybrid (Android and Windows) | Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI (latest upload on 2026-12-08). The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft | 🟢 implemented |
 | Client | Blazor WebAssembly as a PWA, Tailwind CSS | Same app in the browser, with a service worker for offline use | 🟢 published |
 | On-device data | SQLite per profile, with migrations | Source of truth on the device; the app works without a network | 🟢 implemented |
-| On-device data | Outbox pattern, written in the same transaction as the change | Local queue of changes, ready to be sent to the cloud | 🟢 implemented |
-| On-device data | Versioned file export and import | Protects user data until sync exists; warns the user when a backup file exceeds 10 MB | 🟢 implemented |
+| On-device data | Outbox pattern, written in the same transaction as the change | Local queue of changes, sent to the cloud when the account allows it | 🟢 implemented |
+| On-device data | Compressed read-only SQLite file, built offline from public datasets and downloaded by the client | Lookup data that works offline, kept apart from the user's database. Downloaded after the app is already usable; size and hash are checked before use. A device test on Android 8.1 found the download stalling on one unreachable IPv6 address, and the HTTP client now has a 10 s connect timeout | 🟢 published |
+| On-device data | Versioned file export and import | Protects user data independently of sync; warns the user when a backup file exceeds 10 MB | 🟢 implemented |
 | Identity | Firebase Authentication through the REST API | Account, session and app lock (with on-device biometrics) | 🟢 implemented |
-| Cloud data | Cloud Firestore with versioned rules and indexes | Target of upload sync and, later, of device-to-device download sync | ⚪ planned |
-| Edge | Cloudflare Workers serving static assets (no script) | Primary hosting for the web app and the landing page, with security headers generated at deploy time | 🟢 published |
+| Cloud data | Cloud Firestore with versioned rules and indexes | Upload sync from the outbox and device-to-device download sync with a conflict rule (the most recent edit wins). In production since 2026-11-22 | 🟢 published |
+| Edge | Cloudflare Workers serving static assets (no script) | Primary hosting for the web app, the landing page and a read-only reference data file, with security headers generated at deploy time | 🟢 published |
 | Edge | Azure Static Web Apps (Free) | Beta environment for the web app, fallback for production, and the previous landing page until the switch | 🟢 published |
 | CI | GitHub Actions with a self-hosted runner on an Ampere A1 (ARM64) VM | Publishes the beta and production without spending paid minutes. A repository variable picks the runner, so a return to hosted runners takes seconds; pull-request jobs never use it, so code from a PR cannot reach the deploy secrets | 🟢 implemented |
 | Compute | Cloud Functions (production and beta) | Server-side operations that cannot be trusted to the client, such as signing out of all devices and deleting an account with all its data | 🟢 published |
@@ -135,6 +137,7 @@ There is no cluster to keep alive. Availability comes from three choices:
 |---|---|---|---|---|
 | Workers (static assets) | Free | — | Primary hosting for the web app | 🟢 published |
 | Workers (static assets) | Free | — | Landing page site | 🟢 published |
+| Workers (static assets) | Free | — | Read-only reference data file | 🟢 published |
 
 #### Microsoft Azure
 
@@ -151,21 +154,22 @@ There is no cluster to keep alive. Availability comes from three choices:
 
 | Service | SKU | Region | Role | State |
 |---|---|---|---|---|
-| Compute Ampere A1 (VM.Standard.A1.Flex) | Always Free | sa-saopaulo-1 | ARM64 runner that publishes the beta and production and hosts the on-demand agent; also builds and tests on request | 🟡 in test |
-| Block Volume | Always Free | — | VM boot disk (50 of 200 GB in use) | 🟡 in test |
+| Compute Ampere A1 (VM.Standard.A1.Flex) | Always Free | sa-saopaulo-1 | ARM64 runner that publishes the beta and production and hosts the on-demand agent; also builds and tests on request | 🟢 published |
+| Block Volume | Always Free | — | VM boot disk (50 of 200 GB in use) | 🟢 published |
 
 #### Google Cloud / Firebase
 
-> Zero spend on the Blaze plan: usage stays below the no-cost quota. Google has no limit that blocks spend, only budget alerts.
+> Zero spend on the Blaze plan: usage stays below the no-cost quota. Google has no native limit that blocks spend: the beta project gets a programmatic cap, and production relies on budget alerts.
 
 | Service | SKU | Region | Role | State |
 |---|---|---|---|---|
-| Firebase Authentication | Blaze (no-cost quota) | — | Identity | 🟢 implemented |
-| Cloud Firestore | Blaze (no-cost quota) | southamerica-east1 | Sync | ⚪ planned |
+| Firebase Authentication | Blaze (no-cost quota) | — | Identity | 🟢 published |
+| Cloud Firestore | Blaze (no-cost quota) | southamerica-east1 | Sync between the user's devices | 🟢 published |
 | Cloud Build | Free | — | x64 Android build, which does not run on the ARM runner | 🔵 evaluated |
 | Firebase (beta environment project) | Blaze (no-cost quota) | — | Beta environment identity, data and functions, separate from production | 🟢 published |
 | Cloud Functions | Blaze (no-cost quota) | southamerica-east1 | Server-side operations of the app (production and beta) | 🟢 published |
 | Cloud Run | — | — | Backend of a previous version | ✖️ discarded |
+| BigQuery | Free tier | — | Dataset for the billing export, so cost can be queried | 🟡 in test |
 <!-- generated:clouds:end -->
 
 ## FinOps: zero cost as code
@@ -183,10 +187,13 @@ Each cloud has a guardrail that **blocks** anything paid where the provider allo
 |---|---|---|---|---|
 | Cloudflare | no-overage-sku | Static assets are not billed per request | active | — |
 | Microsoft Azure | policy | An Azure Policy at subscription scope denies Static Web Apps and App Service plans that are not Free (verified: Deployment validation: Standard and B1 denied, Free accepted) | active | [finops/azure/free-sku-only-policy.json](finops/azure/free-sku-only-policy.json) |
-| Oracle Cloud (OCI) | quota | A tenancy quota zeroes compute and block storage and allows only the free A1, including the regional count. During the test, the applied quota allows 4 OCPUs and 24 GB on the A1 and, at that value, does not block the 1,500 OCPU-hour overage; the budget is what warns about cost (verified: resource-availability shows only the A1 available; other shapes at 0) | active | [finops/oci/free-tier-only-quota.txt](finops/oci/free-tier-only-quota.txt) |
+| Oracle Cloud (OCI) | quota | A tenancy quota zeroes compute and block storage and allows only the free A1 at 4 OCPUs and 24 GB, including the regional count (verified: resource-availability shows only the A1 available; other shapes at 0) | active | [finops/oci/free-tier-only-quota.txt](finops/oci/free-tier-only-quota.txt) |
 | Oracle Cloud (OCI) | budget | Monthly budget of 1 unit of the tenancy currency with an alert from 0.01 of actual spend | active | [finops/oci/budget.json](finops/oci/budget.json) |
 | Oracle Cloud (OCI) | alert | A scheduled monitor reads the VM's hours and cost every 6 hours and alerts at 80%, 95% and 100% of the 3,000 OCPU-hour and 18,000 GB-hour ceiling; the VM is stopped only if a Compute charge appears | active | — |
 | Google Cloud / Firebase | budget | Monthly budget of BRL 1 filtered to the production and beta projects (the beta joined on 2026-11-07), with alerts at 1%, 50% and 100%. It only warns and does not block | active | — |
+| Google Cloud / Firebase | budget | Beta only: a BRL 1 monthly budget publishes to Pub/Sub, and a function turns billing off for the beta project when spend passes it. Production has no cap on purpose, because turning billing off would take users down (verified: Unit tests of the function) | active | — |
+| Google Cloud / Firebase | alert | Log-based alert policy that e-mails when a cloud function fails, in beta and production, limited to one notification per hour | active | — |
+| Google Cloud / Firebase | alert | A read-only scheduled monitor compares usage with the free quotas, so action comes before the 80% operational limit | active | — |
 <!-- generated:protections:end -->
 
 ### Measurements
@@ -202,19 +209,20 @@ Each cloud has a guardrail that **blocks** anything paid where the provider allo
 | web publish on the ARM runner | 45 s | Measured on the A1 VM |
 | .NET tests on the ARM runner | 977 passing tests | Point-in-time count from the ARM runner evaluation (ADR 0004), run on the A1 VM (.NET 10 and wasm-tools require libatomic1). The current counts per suite are in the Quality section |
 | A1 usage in October (4-OCPU VM since Oct 25) | 600.48 OCPU-hours | Read from the month's cost report: below both possible limits (1,500 and 3,000), zero cost. In November, running the whole month, the VM would consume 2,880 OCPU-hours |
-| A1 usage in November up to the 22nd | 2,027 OCPU-hours | Read from the cost report on 2026-11-22 (data up to 03:00 UTC): 527 above 1,500 with zero cost; the projection for the month is 2,879, below 3,000 |
+| A1 usage in November (full month) | 2,880 OCPU-hours | Read from the cost report on 2026-12-04, with 17,280 GB-hours: zero cost |
 | beta publish job on the ARM runner | 192 s (slowest of 4 runs) | Measured over 4 consecutive runs on the self-hosted runner: 1 min 55 s to 3 min 12 s, against 3 min 15 s on the hosted runner |
 | publish to Cloudflare | 1 min | Measured with the build on the developer PC |
 | files uploaded in an incremental publish | 10 of 78 files | Measured in the Wrangler upload: only changed files are sent |
 | internationalization data file on Cloudflare | 331 KB (zstd) | Measured in the browser on a temporary Worker: the 1.1 MB file started being compressed once served as application/wasm; the app opened, including offline. Still to repeat on the Azure beta |
 | post-publish verification of production | 21 of 21 items | Script in a clean browser against the production web app: service worker in control, full cache and offline open, among others |
+| reference data file | 1.7 MB (gzip) | Measured on a real Android device: 4.9 MB once decompressed, ready about 3 s after the first screen |
 
 Operational limit: alert at **80%** of each free quota.
 
 Reevaluation triggers:
 - Web above 80 GB/month: reevaluate a CDN from another provider
 - Firestore near 40 thousand reads/day: reevaluate the cloud database
-- Compute charge on OCI during the A1 test: go back to 2 OCPUs and 12 GB
+- Compute charge on OCI: go back to 2 OCPUs and 12 GB
 <!-- generated:measurements:end -->
 
 ## Quality
@@ -222,12 +230,13 @@ Reevaluation triggers:
 <!-- generated:quality:start -->
 | Suite | Tool | Target | Count |
 |---|---|---|---|
-| Core unit and integration (with the emulator-backed tests) | xUnit + Firebase Auth Emulator | .NET | 1,695 |
-| Razor components | bUnit | .NET | 1,148 |
-| Process automation scripts | node:test | Node | 288 |
+| Core unit and integration (with the emulator-backed tests) | xUnit + Firebase Auth Emulator | .NET | 1,980 |
+| Razor components | bUnit | .NET | 1,403 |
+| Process automation scripts | node:test | Node | 441 |
 | End-to-end on the web | Playwright | Web at 3 widths (phone, tablet, desktop) | 117 |
 | End-to-end on the Windows app | Playwright over CDP on WebView2 | Windows | 8 |
 | Layout audit on Android | Playwright + adb over USB | Real Android device | 8 |
+| End-to-end on the Android app | Playwright + adb over USB | Real Android device | 21 |
 
 - TDD: the test fails for the right reason before the implementation
 - Service worker tested end to end: returns to the app from the cache and opens offline
@@ -260,8 +269,8 @@ The decisions and the context of each one are in [`docs/adr/`](docs/adr/README.m
 | Custom domain: production on Cloudflare and Azure back to fallback, switched through DNS | ⚪ planned | — |
 | CI with GitHub Actions on the ARM runner: beta and production publishing on the runner (pull-request checks stay on hosted runners) | 🟢 implemented | — |
 | Autonomous agent on the ARM VM, started on demand and blocked from production | 🟡 in test | End-to-end acceptance still to be recorded: read-only request, pull request, refused production dispatch, daily limit |
-| Upload sync (outbox to Firestore) with rules tested on the emulator | ⚪ planned | — |
-| Device-to-device download sync with a conflict rule | ⚪ planned | — |
+| Upload sync (outbox to Firestore) with rules tested on the emulator | 🟢 published | — |
+| Device-to-device download sync with a conflict rule | 🟢 published | — |
 | Minimal server on Cloud Functions | 🟢 published | 9 functions active in production; a .NET service on the ARM VM stays an option if measured demand requires it |
 | Containerized APIs on OCI behind a Cloudflare Tunnel, admin access over Tailscale, PostgreSQL and Redis | ⚪ planned | Original topology of this showcase; enters once there is a backend with measured load |
 | AWS and Alibaba Cloud | ✖️ discarded | Reevaluate at the finops triggers |
