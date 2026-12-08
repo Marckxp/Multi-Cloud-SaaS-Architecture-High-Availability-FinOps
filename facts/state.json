@@ -1,24 +1,132 @@
 {
-  "packageVersion": 10,
-  "generatedAt": "2026-12-03",
+  "packageVersion": 11,
+  "generatedAt": "2026-12-08",
   "architecture": {
     "pattern": "offline-first with a static edge and a cloud used only for identity and data",
-    "summary": "The client runs entirely on the device (native or browser) with a local database. The cloud serves static files, handles identity and, in a later stage, sync. There is no application server of its own: a backend is added only when measured demand justifies it.",
+    "summary": "The client runs entirely on the device (native or browser) with a local database. The cloud serves static files, handles identity and syncs data between devices. There is no application server of its own: a backend is added only when measured demand justifies it.",
     "components": [
-      { "id": "core", "layer": "client", "technology": ".NET 10 (domain and data libraries)", "role": "Business rules and data access in a single codebase, shared by the native app and the web app", "state": "implemented", "connectsTo": ["local-db"] },
-      { "id": "native-app", "layer": "client", "technology": ".NET MAUI Blazor Hybrid (Android and Windows)", "role": "Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI. The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft, so the Android app is not in production", "state": "implemented", "connectsTo": ["core"] },
-      { "id": "web-app", "layer": "client", "technology": "Blazor WebAssembly as a PWA, Tailwind CSS", "role": "Same app in the browser, with a service worker for offline use", "state": "published", "connectsTo": ["core", "edge-cloudflare", "edge-azure"] },
-      { "id": "local-db", "layer": "local-data", "technology": "SQLite per profile, with migrations", "role": "Source of truth on the device; the app works without a network", "state": "implemented", "connectsTo": ["outbox"] },
-      { "id": "outbox", "layer": "local-data", "technology": "Outbox pattern, written in the same transaction as the change", "role": "Local queue of changes, ready to be sent to the cloud", "state": "implemented", "connectsTo": ["firestore"] },
-      { "id": "file-backup", "layer": "local-data", "technology": "Versioned file export and import", "role": "Protects user data until sync exists; warns the user when a backup file exceeds 10 MB", "state": "implemented" },
-      { "id": "identity", "layer": "identity", "technology": "Firebase Authentication through the REST API", "role": "Account, session and app lock (with on-device biometrics)", "state": "implemented" },
-      { "id": "firestore", "layer": "cloud-data", "technology": "Cloud Firestore with versioned rules and indexes", "role": "Target of upload sync and, later, of device-to-device download sync", "state": "planned" },
-      { "id": "edge-cloudflare", "layer": "edge", "technology": "Cloudflare Workers serving static assets (no script)", "role": "Primary hosting for the web app and the landing page, with security headers generated at deploy time", "state": "published" },
-      { "id": "edge-azure", "layer": "edge", "technology": "Azure Static Web Apps (Free)", "role": "Beta environment for the web app, fallback for production, and the previous landing page until the switch", "state": "published" },
-      { "id": "arm-runner", "layer": "ci", "technology": "GitHub Actions with a self-hosted runner on an Ampere A1 (ARM64) VM", "role": "Publishes the beta and production without spending paid minutes. A repository variable picks the runner, so a return to hosted runners takes seconds; pull-request jobs never use it, so code from a PR cannot reach the deploy secrets", "state": "implemented" },
-      { "id": "minimal-server", "layer": "compute", "technology": "Cloud Functions (production and beta)", "role": "Server-side operations that cannot be trusted to the client, such as signing out of all devices and deleting an account with all its data", "state": "published" },
-      { "id": "vm-agent", "layer": "ci", "technology": "Autonomous coding agent started on demand by a manual workflow on the same ARM runner", "role": "Runs a requested task with no developer PC on: works on its own branch, opens a pull request to the staging branch, never publishes production and gets no cloud secrets", "state": "in-test" },
-      { "id": "emulators", "layer": "operations", "technology": "Firebase Emulator Suite (Auth and Firestore)", "role": "Default target for development and integration tests", "state": "implemented" }
+      {
+        "id": "core",
+        "layer": "client",
+        "technology": ".NET 10 (domain and data libraries)",
+        "role": "Business rules and data access in a single codebase, shared by the native app and the web app",
+        "state": "implemented",
+        "connectsTo": [
+          "local-db"
+        ]
+      },
+      {
+        "id": "native-app",
+        "layer": "client",
+        "technology": ".NET MAUI Blazor Hybrid (Android and Windows)",
+        "role": "Installed app; same Razor UI as the web app. The Android build goes to the store's internal test track from CI (latest upload on 2026-12-08). The store's production track is not open yet: on 2026-12-02 an upload to it was refused because the store listing is still a draft",
+        "state": "implemented",
+        "connectsTo": [
+          "core"
+        ]
+      },
+      {
+        "id": "web-app",
+        "layer": "client",
+        "technology": "Blazor WebAssembly as a PWA, Tailwind CSS",
+        "role": "Same app in the browser, with a service worker for offline use",
+        "state": "published",
+        "connectsTo": [
+          "core",
+          "edge-cloudflare",
+          "edge-azure"
+        ]
+      },
+      {
+        "id": "local-db",
+        "layer": "local-data",
+        "technology": "SQLite per profile, with migrations",
+        "role": "Source of truth on the device; the app works without a network",
+        "state": "implemented",
+        "connectsTo": [
+          "outbox"
+        ]
+      },
+      {
+        "id": "outbox",
+        "layer": "local-data",
+        "technology": "Outbox pattern, written in the same transaction as the change",
+        "role": "Local queue of changes, sent to the cloud when the account allows it",
+        "state": "implemented",
+        "connectsTo": [
+          "firestore"
+        ]
+      },
+      {
+        "id": "reference-data",
+        "layer": "local-data",
+        "technology": "Compressed read-only SQLite file, built offline from public datasets and downloaded by the client",
+        "role": "Lookup data that works offline, kept apart from the user's database. Downloaded after the app is already usable; size and hash are checked before use. A device test on Android 8.1 found the download stalling on one unreachable IPv6 address, and the HTTP client now has a 10 s connect timeout",
+        "state": "published"
+      },
+      {
+        "id": "file-backup",
+        "layer": "local-data",
+        "technology": "Versioned file export and import",
+        "role": "Protects user data independently of sync; warns the user when a backup file exceeds 10 MB",
+        "state": "implemented"
+      },
+      {
+        "id": "identity",
+        "layer": "identity",
+        "technology": "Firebase Authentication through the REST API",
+        "role": "Account, session and app lock (with on-device biometrics)",
+        "state": "implemented"
+      },
+      {
+        "id": "firestore",
+        "layer": "cloud-data",
+        "technology": "Cloud Firestore with versioned rules and indexes",
+        "role": "Upload sync from the outbox and device-to-device download sync with a conflict rule (the most recent edit wins). In production since 2026-11-22",
+        "state": "published"
+      },
+      {
+        "id": "edge-cloudflare",
+        "layer": "edge",
+        "technology": "Cloudflare Workers serving static assets (no script)",
+        "role": "Primary hosting for the web app, the landing page and a read-only reference data file, with security headers generated at deploy time",
+        "state": "published"
+      },
+      {
+        "id": "edge-azure",
+        "layer": "edge",
+        "technology": "Azure Static Web Apps (Free)",
+        "role": "Beta environment for the web app, fallback for production, and the previous landing page until the switch",
+        "state": "published"
+      },
+      {
+        "id": "arm-runner",
+        "layer": "ci",
+        "technology": "GitHub Actions with a self-hosted runner on an Ampere A1 (ARM64) VM",
+        "role": "Publishes the beta and production without spending paid minutes. A repository variable picks the runner, so a return to hosted runners takes seconds; pull-request jobs never use it, so code from a PR cannot reach the deploy secrets",
+        "state": "implemented"
+      },
+      {
+        "id": "minimal-server",
+        "layer": "compute",
+        "technology": "Cloud Functions (production and beta)",
+        "role": "Server-side operations that cannot be trusted to the client, such as signing out of all devices and deleting an account with all its data",
+        "state": "published"
+      },
+      {
+        "id": "vm-agent",
+        "layer": "ci",
+        "technology": "Autonomous coding agent started on demand by a manual workflow on the same ARM runner",
+        "role": "Runs a requested task with no developer PC on: works on its own branch, opens a pull request to the staging branch, never publishes production and gets no cloud secrets",
+        "state": "in-test"
+      },
+      {
+        "id": "emulators",
+        "layer": "operations",
+        "technology": "Firebase Emulator Suite (Auth and Firestore)",
+        "role": "Default target for development and integration tests",
+        "state": "implemented"
+      }
     ]
   },
   "clouds": [
@@ -26,11 +134,34 @@
       "provider": "Cloudflare",
       "rule": "Only resources with no charge: requests to static assets have no cost and no limit.",
       "services": [
-        { "service": "Workers (static assets)", "sku": "Free", "state": "published", "role": "Primary hosting for the web app", "note": "SPA fallback configured in the Worker and HTML handling turned off, so the edge does not redirect /index.html. The headers file is generated from the security configuration at deploy time. The runtime's internationalization data file is served as application/wasm, because the edge does not compress application/octet-stream. On 2026-11-23 production was published from the main branch by the self-hosted ARM runner (post-publish verification 21 of 21), after a rollback to the previous Worker version was rehearsed in both directions. On 2026-11-26 and on 2026-12-02 production was published again from the main branch through the same manual workflow, with the test, publish and verify jobs green; the 2026-12-02 release carried 39 commits from the staging branch" },
-        { "service": "Workers (static assets)", "sku": "Free", "state": "published", "role": "Landing page site", "note": "Static files with security headers; the previous site, on Azure, stays up until the switch" }
+        {
+          "service": "Workers (static assets)",
+          "sku": "Free",
+          "state": "published",
+          "role": "Primary hosting for the web app",
+          "note": "SPA fallback configured in the Worker and HTML handling turned off, so the edge does not redirect /index.html. The headers file is generated from the security configuration at deploy time. The runtime's internationalization data file is served as application/wasm, because the edge does not compress application/octet-stream. On 2026-11-23 production was published from the main branch by the self-hosted ARM runner (post-publish verification 21 of 21), after a rollback to the previous Worker version was rehearsed in both directions. On 2026-11-26 and on 2026-12-02 production was published again from the main branch through the same manual workflow, with the test, publish and verify jobs green; the 2026-12-02 release carried 39 commits from the staging branch. On 2026-12-08 production was published again from the main branch, with the test, publish and verify jobs green; the release carried the commits accumulated on the staging branch since 2026-12-03"
+        },
+        {
+          "service": "Workers (static assets)",
+          "sku": "Free",
+          "state": "published",
+          "role": "Landing page site",
+          "note": "Static files with security headers; the previous site, on Azure, stays up until the switch"
+        },
+        {
+          "service": "Workers (static assets)",
+          "sku": "Free",
+          "state": "published",
+          "role": "Read-only reference data file",
+          "note": "A separate Worker with no script, with its own headers and cross-origin rules, so the data can be updated without republishing the web app"
+        }
       ],
       "protections": [
-        { "type": "no-overage-sku", "description": "Static assets are not billed per request", "state": "active" }
+        {
+          "type": "no-overage-sku",
+          "description": "Static assets are not billed per request",
+          "state": "active"
+        }
       ]
     },
     {
@@ -38,22 +169,74 @@
       "rule": "Zero spend: Free SKUs only. A pay-as-you-go subscription does not accept a spending cap, so the protection is to deny anything that is not Free.",
       "services": [
         {
-          "service": "Static Web Apps", "sku": "Free", "region": "East US 2", "state": "published", "role": "Beta environment for the web app, fallback for production, and the previous landing page site until the switch to Cloudflare",
+          "service": "Static Web Apps",
+          "sku": "Free",
+          "region": "East US 2",
+          "state": "published",
+          "role": "Beta environment for the web app, fallback for production, and the previous landing page site until the switch to Cloudflare",
           "note": "On 2026-11-20 the beta passed its checks with the real user journey. The beta is published on every push to the staging branch by the official Static Web Apps action. The build is custom (wasm-tools workload and Tailwind), with gates before the upload: beta configuration, a CSP without the emulator, and index.html present",
           "limits": [
-            { "resource": "bandwidth", "quota": 100, "unit": "GB", "period": "month per subscription", "note": "On Free the site stops serving when the quota is exceeded; no overage is billed" },
-            { "resource": "storage per environment", "quota": 250, "unit": "MB", "period": "total" },
-            { "resource": "storage across all environments", "quota": 500, "unit": "MB", "period": "total" },
-            { "resource": "files per app", "quota": 15000, "unit": "files", "period": "total" },
-            { "resource": "preview environments", "quota": 3, "unit": "environments", "period": "total" },
-            { "resource": "custom domains", "quota": 2, "unit": "domains", "period": "total" },
-            { "resource": "apps", "quota": 10, "unit": "apps", "period": "total per subscription" }
+            {
+              "resource": "bandwidth",
+              "quota": 100,
+              "unit": "GB",
+              "period": "month per subscription",
+              "note": "On Free the site stops serving when the quota is exceeded; no overage is billed"
+            },
+            {
+              "resource": "storage per environment",
+              "quota": 250,
+              "unit": "MB",
+              "period": "total"
+            },
+            {
+              "resource": "storage across all environments",
+              "quota": 500,
+              "unit": "MB",
+              "period": "total"
+            },
+            {
+              "resource": "files per app",
+              "quota": 15000,
+              "unit": "files",
+              "period": "total"
+            },
+            {
+              "resource": "preview environments",
+              "quota": 3,
+              "unit": "environments",
+              "period": "total"
+            },
+            {
+              "resource": "custom domains",
+              "quota": 2,
+              "unit": "domains",
+              "period": "total"
+            },
+            {
+              "resource": "apps",
+              "quota": 10,
+              "unit": "apps",
+              "period": "total per subscription"
+            }
           ]
         },
-        { "service": "App Service", "sku": "F1 (Linux)", "state": "legacy", "role": "Previous resource, unused", "note": "No SLA; Microsoft does not support production workloads on F1" }
+        {
+          "service": "App Service",
+          "sku": "F1 (Linux)",
+          "state": "legacy",
+          "role": "Previous resource, unused",
+          "note": "No SLA; Microsoft does not support production workloads on F1"
+        }
       ],
       "protections": [
-        { "type": "policy", "description": "An Azure Policy at subscription scope denies Static Web Apps and App Service plans that are not Free", "state": "active", "verification": "Deployment validation: Standard and B1 denied, Free accepted", "file": "finops/azure/free-sku-only-policy.json" }
+        {
+          "type": "policy",
+          "description": "An Azure Policy at subscription scope denies Static Web Apps and App Service plans that are not Free",
+          "state": "active",
+          "verification": "Deployment validation: Standard and B1 denied, Free accepted",
+          "file": "finops/azure/free-sku-only-policy.json"
+        }
       ]
     },
     {
@@ -61,69 +244,382 @@
       "rule": "Zero spend: Always Free only, in the home region. A tenancy quota blocks anything beyond that and a budget alerts on any charge.",
       "services": [
         {
-          "service": "Compute Ampere A1 (VM.Standard.A1.Flex)", "sku": "Always Free", "region": "sa-saopaulo-1", "state": "in-test", "role": "ARM64 runner that publishes the beta and production and hosts the on-demand agent; also builds and tests on request",
+          "service": "Compute Ampere A1 (VM.Standard.A1.Flex)",
+          "sku": "Always Free",
+          "region": "sa-saopaulo-1",
+          "state": "published",
+          "role": "ARM64 runner that publishes the beta and production and hosts the on-demand agent; also builds and tests on request",
           "limits": [
-            { "resource": "OCPU-hours", "quota": 1500, "unit": "OCPU-hours", "period": "month", "note": "2 OCPUs running continuously after the 2026 cut; the test checks whether paid accounts keep 4. The documentation disagrees: the Always Free resources page says 1,500 for all accounts, while the ARM compute page and the price list still show 3,000 OCPU-hours and 18,000 GB-hours. The effective limit stays unproven until the month closes. Read on 2026-11-22: 2,027 OCPU-hours used in November, 527 of them above 1,500, all at zero cost; the projection for the month is 2,879, below 3,000. That is strong evidence, not proof, that the limit is 3,000" },
-            { "resource": "memory", "quota": 9000, "unit": "GB-hours", "period": "month", "note": "12 GB running continuously" }
+            {
+              "resource": "OCPU-hours",
+              "quota": 3000,
+              "unit": "OCPU-hours",
+              "period": "month",
+              "note": "4 OCPUs running continuously. Proven for this account by the November closing: 2,880 OCPU-hours at zero cost. The documentation still disagrees between pages (1,500 or 3,000)"
+            },
+            {
+              "resource": "memory",
+              "quota": 18000,
+              "unit": "GB-hours",
+              "period": "month",
+              "note": "24 GB running continuously; November closed with 17,280 GB-hours at zero cost"
+            }
           ],
-          "note": "Oracle may reclaim an idle instance (95th percentile of CPU, network and memory below 20% over 7 days). The stop planned for 2026-11-18 was waived by the owner: the monthly 1,500 OCPU-hours was crossed on 2026-11-16 and cost stayed at zero, so the VM keeps running as the default executor for builds, tests and publishing, and is stopped only if a Compute charge appears. On 2026-11-01, seven days after creation, the VM was still running, had not been reclaimed, and the month's cost was zero; this does not prove the account is exempt from reclamation. Since 2026-11-22 the VM also hosts the CI runner (dedicated user without sudo, systemd service, outbound connections only); it uses only boot-disk space and does not change the shape or the hours"
+          "note": "Default executor for builds, tests and publishing. Oracle may reclaim an idle instance (95th percentile of CPU, network and memory below 20% over 7 days); this does not prove the account is exempt. The CI runner uses a dedicated user without sudo, runs as a systemd service and makes outbound connections only"
         },
-        { "service": "Block Volume", "sku": "Always Free", "state": "in-test", "role": "VM boot disk (50 of 200 GB in use)", "limits": [ { "resource": "boot and block", "quota": 200, "unit": "GB", "period": "total" }, { "resource": "backups", "quota": 5, "unit": "backups", "period": "total" } ] }
+        {
+          "service": "Block Volume",
+          "sku": "Always Free",
+          "state": "published",
+          "role": "VM boot disk (50 of 200 GB in use)",
+          "limits": [
+            {
+              "resource": "boot and block",
+              "quota": 200,
+              "unit": "GB",
+              "period": "total"
+            },
+            {
+              "resource": "backups",
+              "quota": 5,
+              "unit": "backups",
+              "period": "total"
+            }
+          ]
+        }
       ],
       "protections": [
-        { "type": "quota", "description": "A tenancy quota zeroes compute and block storage and allows only the free A1, including the regional count. During the test, the applied quota allows 4 OCPUs and 24 GB on the A1 and, at that value, does not block the 1,500 OCPU-hour overage; the budget is what warns about cost", "state": "active", "verification": "resource-availability shows only the A1 available; other shapes at 0", "file": "finops/oci/free-tier-only-quota.txt" },
-        { "type": "budget", "description": "Monthly budget of 1 unit of the tenancy currency with an alert from 0.01 of actual spend", "state": "active", "file": "finops/oci/budget.json" },
-        { "type": "alert", "description": "A scheduled monitor reads the VM's hours and cost every 6 hours and alerts at 80%, 95% and 100% of the 3,000 OCPU-hour and 18,000 GB-hour ceiling; the VM is stopped only if a Compute charge appears", "state": "active" }
+        {
+          "type": "quota",
+          "description": "A tenancy quota zeroes compute and block storage and allows only the free A1 at 4 OCPUs and 24 GB, including the regional count",
+          "state": "active",
+          "verification": "resource-availability shows only the A1 available; other shapes at 0",
+          "file": "finops/oci/free-tier-only-quota.txt"
+        },
+        {
+          "type": "budget",
+          "description": "Monthly budget of 1 unit of the tenancy currency with an alert from 0.01 of actual spend",
+          "state": "active",
+          "file": "finops/oci/budget.json"
+        },
+        {
+          "type": "alert",
+          "description": "A scheduled monitor reads the VM's hours and cost every 6 hours and alerts at 80%, 95% and 100% of the 3,000 OCPU-hour and 18,000 GB-hour ceiling; the VM is stopped only if a Compute charge appears",
+          "state": "active"
+        }
       ]
     },
     {
       "provider": "Google Cloud / Firebase",
-      "rule": "Zero spend on the Blaze plan: usage stays below the no-cost quota. Google has no limit that blocks spend, only budget alerts.",
+      "rule": "Zero spend on the Blaze plan: usage stays below the no-cost quota. Google has no native limit that blocks spend: the beta project gets a programmatic cap, and production relies on budget alerts.",
       "services": [
-        { "service": "Firebase Authentication", "sku": "Blaze (no-cost quota)", "state": "implemented", "role": "Identity", "limits": [ { "resource": "monthly active users", "quota": 50000, "unit": "MAU", "period": "month" }, { "resource": "SMS", "quota": 0, "unit": "SMS", "period": "month", "note": "Phone sign-in is not enabled: it is billed from the first SMS" } ] },
-        { "service": "Cloud Firestore", "sku": "Blaze (no-cost quota)", "region": "southamerica-east1", "state": "planned", "role": "Sync", "limits": [ { "resource": "reads", "quota": 50000, "unit": "documents", "period": "day" }, { "resource": "writes", "quota": 20000, "unit": "documents", "period": "day" }, { "resource": "stored", "quota": 1, "unit": "GiB", "period": "total", "note": "The (default) database only; a second database is billed" } ] },
-        { "service": "Cloud Build", "sku": "Free", "state": "evaluated", "role": "x64 Android build, which does not run on the ARM runner", "limits": [ { "resource": "build minutes", "quota": 2500, "unit": "min", "period": "month" } ] },
-        { "service": "Firebase (beta environment project)", "sku": "Blaze (no-cost quota)", "state": "published", "role": "Beta environment identity, data and functions, separate from production", "note": "Moved from Spark to Blaze on 2026-11-07 to publish the functions: it now bills what exceeds the quota instead of stopping, shares the account-level quotas with production and is in the budget filter. The daily Firestore quotas stay per project" },
-        { "service": "Cloud Functions", "sku": "Blaze (no-cost quota)", "region": "southamerica-east1", "state": "published", "role": "Server-side operations of the app (production and beta)", "note": "On 2026-11-22 the production functions were republished from the main branch: 9 are active in production at no cost, including one triggered by a Firestore document creation through Eventarc (free for Google-source events). Functions in this region spend the quota faster, upload the source to a bucket outside the quota and pay for internet egress, because the Cloud Run egress quota applies only to North America. Each deploy leaves about 0.55 to 0.6 GiB of images in Artifact Registry, which a 1-day cleanup policy removes; the free tier is 0.5 GiB-month accumulated per account, so several deploys a day can exceed it. In production, 4 of the 6 free secret versions are in use", "limits": [ { "resource": "invocations", "quota": 2000000, "unit": "invocations", "period": "month" }, { "resource": "memory", "quota": 400000, "unit": "GB-s", "period": "month" }, { "resource": "CPU", "quota": 200000, "unit": "CPU-s", "period": "month" }, { "resource": "egress", "quota": 5, "unit": "GB", "period": "month" } ] },
-        { "service": "Cloud Run", "state": "discarded", "role": "Backend of a previous version", "note": "Deleted together with the image repository: zero requests in 365 days and no reference in the code" }
+        {
+          "service": "Firebase Authentication",
+          "sku": "Blaze (no-cost quota)",
+          "state": "published",
+          "role": "Identity",
+          "limits": [
+            {
+              "resource": "monthly active users",
+              "quota": 50000,
+              "unit": "MAU",
+              "period": "month"
+            },
+            {
+              "resource": "SMS",
+              "quota": 0,
+              "unit": "SMS",
+              "period": "month",
+              "note": "Phone sign-in is not enabled: it is billed from the first SMS"
+            }
+          ]
+        },
+        {
+          "service": "Cloud Firestore",
+          "sku": "Blaze (no-cost quota)",
+          "region": "southamerica-east1",
+          "state": "published",
+          "role": "Sync between the user's devices",
+          "limits": [
+            {
+              "resource": "reads",
+              "quota": 50000,
+              "unit": "documents",
+              "period": "day"
+            },
+            {
+              "resource": "writes",
+              "quota": 20000,
+              "unit": "documents",
+              "period": "day"
+            },
+            {
+              "resource": "stored",
+              "quota": 1,
+              "unit": "GiB",
+              "period": "total",
+              "note": "The (default) database only; a second database is billed"
+            }
+          ]
+        },
+        {
+          "service": "Cloud Build",
+          "sku": "Free",
+          "state": "evaluated",
+          "role": "x64 Android build, which does not run on the ARM runner",
+          "limits": [
+            {
+              "resource": "build minutes",
+              "quota": 2500,
+              "unit": "min",
+              "period": "month"
+            }
+          ]
+        },
+        {
+          "service": "Firebase (beta environment project)",
+          "sku": "Blaze (no-cost quota)",
+          "state": "published",
+          "role": "Beta environment identity, data and functions, separate from production",
+          "note": "Moved from Spark to Blaze on 2026-11-07 to publish the functions: it now bills what exceeds the quota instead of stopping, shares the account-level quotas with production and is in the budget filter. The daily Firestore quotas stay per project"
+        },
+        {
+          "service": "Cloud Functions",
+          "sku": "Blaze (no-cost quota)",
+          "region": "southamerica-east1",
+          "state": "published",
+          "role": "Server-side operations of the app (production and beta)",
+          "note": "On 2026-11-22 the production functions were republished from the main branch: 9 are active in production at no cost, including one triggered by a Firestore document creation through Eventarc (free for Google-source events). Functions in this region spend the quota faster, upload the source to a bucket outside the quota and pay for internet egress, because the Cloud Run egress quota applies only to North America. Each deploy leaves about 0.55 to 0.6 GiB of images in Artifact Registry, which a 1-day cleanup policy removes; the free tier is 0.5 GiB-month accumulated per account, so several deploys a day can exceed it. In production, 4 of the 6 free secret versions are in use",
+          "limits": [
+            {
+              "resource": "invocations",
+              "quota": 2000000,
+              "unit": "invocations",
+              "period": "month"
+            },
+            {
+              "resource": "memory",
+              "quota": 400000,
+              "unit": "GB-s",
+              "period": "month"
+            },
+            {
+              "resource": "CPU",
+              "quota": 200000,
+              "unit": "CPU-s",
+              "period": "month"
+            },
+            {
+              "resource": "egress",
+              "quota": 5,
+              "unit": "GB",
+              "period": "month"
+            }
+          ]
+        },
+        {
+          "service": "Cloud Run",
+          "state": "discarded",
+          "role": "Backend of a previous version",
+          "note": "Deleted together with the image repository: zero requests in 365 days and no reference in the code"
+        },
+        {
+          "service": "BigQuery",
+          "sku": "Free tier",
+          "state": "in-test",
+          "role": "Dataset for the billing export, so cost can be queried",
+          "limits": [
+            {
+              "resource": "storage",
+              "quota": 10,
+              "unit": "GiB",
+              "period": "month"
+            },
+            {
+              "resource": "queries",
+              "quota": 1,
+              "unit": "TiB",
+              "period": "month"
+            }
+          ]
+        }
       ],
       "protections": [
-        { "type": "budget", "description": "Monthly budget of BRL 1 filtered to the production and beta projects (the beta joined on 2026-11-07), with alerts at 1%, 50% and 100%. It only warns and does not block", "state": "active" }
+        {
+          "type": "budget",
+          "description": "Monthly budget of BRL 1 filtered to the production and beta projects (the beta joined on 2026-11-07), with alerts at 1%, 50% and 100%. It only warns and does not block",
+          "state": "active"
+        },
+        {
+          "type": "budget",
+          "description": "Beta only: a BRL 1 monthly budget publishes to Pub/Sub, and a function turns billing off for the beta project when spend passes it. Production has no cap on purpose, because turning billing off would take users down",
+          "state": "active",
+          "verification": "Unit tests of the function"
+        },
+        {
+          "type": "alert",
+          "description": "Log-based alert policy that e-mails when a cloud function fails, in beta and production, limited to one notification per hour",
+          "state": "active"
+        },
+        {
+          "type": "alert",
+          "description": "A read-only scheduled monitor compares usage with the free quotas, so action comes before the 80% operational limit",
+          "state": "active"
+        }
       ]
     }
   ],
   "finops": {
     "operationalLimitPercent": 80,
     "measurements": [
-      { "name": "first visit to the web app", "value": 4.08, "unit": "MB (brotli)", "how": "Measured in the browser: about 80 requests" },
-      { "name": "repeat visit with the service worker", "value": 7, "unit": "KB", "how": "Measured in the browser" },
-      { "name": "bandwidth per active user", "value": 12.8, "unit": "MB/month", "how": "Estimated: every release invalidates all files (same ETag)" },
-      { "name": "share of bandwidth caused by updates", "value": 64, "unit": "%", "how": "Estimated from the bandwidth per user and the release frequency" },
-      { "name": "active users that fit in SWA Free", "value": 7800, "unit": "MAU", "how": "100 GB/month divided by the bandwidth per user" },
-      { "name": "web publish on the ARM runner", "value": 45, "unit": "s", "how": "Measured on the A1 VM" },
-      { "name": ".NET tests on the ARM runner", "value": 977, "unit": "passing tests", "how": "Point-in-time count from the ARM runner evaluation (ADR 0004), run on the A1 VM (.NET 10 and wasm-tools require libatomic1). The current counts per suite are in the Quality section" },
-      { "name": "A1 usage in October (4-OCPU VM since Oct 25)", "value": 600.48, "unit": "OCPU-hours", "how": "Read from the month's cost report: below both possible limits (1,500 and 3,000), zero cost. In November, running the whole month, the VM would consume 2,880 OCPU-hours" },
-      { "name": "A1 usage in November up to the 22nd", "value": 2027, "unit": "OCPU-hours", "how": "Read from the cost report on 2026-11-22 (data up to 03:00 UTC): 527 above 1,500 with zero cost; the projection for the month is 2,879, below 3,000" },
-      { "name": "beta publish job on the ARM runner", "value": 192, "unit": "s (slowest of 4 runs)", "how": "Measured over 4 consecutive runs on the self-hosted runner: 1 min 55 s to 3 min 12 s, against 3 min 15 s on the hosted runner" },
-      { "name": "publish to Cloudflare", "value": 1, "unit": "min", "how": "Measured with the build on the developer PC" },
-      { "name": "files uploaded in an incremental publish", "value": 10, "unit": "of 78 files", "how": "Measured in the Wrangler upload: only changed files are sent" },
-      { "name": "internationalization data file on Cloudflare", "value": 331, "unit": "KB (zstd)", "how": "Measured in the browser on a temporary Worker: the 1.1 MB file started being compressed once served as application/wasm; the app opened, including offline. Still to repeat on the Azure beta" },
-      { "name": "post-publish verification of production", "value": 21, "unit": "of 21 items", "how": "Script in a clean browser against the production web app: service worker in control, full cache and offline open, among others" }
+      {
+        "name": "first visit to the web app",
+        "value": 4.08,
+        "unit": "MB (brotli)",
+        "how": "Measured in the browser: about 80 requests"
+      },
+      {
+        "name": "repeat visit with the service worker",
+        "value": 7,
+        "unit": "KB",
+        "how": "Measured in the browser"
+      },
+      {
+        "name": "bandwidth per active user",
+        "value": 12.8,
+        "unit": "MB/month",
+        "how": "Estimated: every release invalidates all files (same ETag)"
+      },
+      {
+        "name": "share of bandwidth caused by updates",
+        "value": 64,
+        "unit": "%",
+        "how": "Estimated from the bandwidth per user and the release frequency"
+      },
+      {
+        "name": "active users that fit in SWA Free",
+        "value": 7800,
+        "unit": "MAU",
+        "how": "100 GB/month divided by the bandwidth per user"
+      },
+      {
+        "name": "web publish on the ARM runner",
+        "value": 45,
+        "unit": "s",
+        "how": "Measured on the A1 VM"
+      },
+      {
+        "name": ".NET tests on the ARM runner",
+        "value": 977,
+        "unit": "passing tests",
+        "how": "Point-in-time count from the ARM runner evaluation (ADR 0004), run on the A1 VM (.NET 10 and wasm-tools require libatomic1). The current counts per suite are in the Quality section"
+      },
+      {
+        "name": "A1 usage in October (4-OCPU VM since Oct 25)",
+        "value": 600.48,
+        "unit": "OCPU-hours",
+        "how": "Read from the month's cost report: below both possible limits (1,500 and 3,000), zero cost. In November, running the whole month, the VM would consume 2,880 OCPU-hours"
+      },
+      {
+        "name": "A1 usage in November (full month)",
+        "value": 2880,
+        "unit": "OCPU-hours",
+        "how": "Read from the cost report on 2026-12-04, with 17,280 GB-hours: zero cost"
+      },
+      {
+        "name": "beta publish job on the ARM runner",
+        "value": 192,
+        "unit": "s (slowest of 4 runs)",
+        "how": "Measured over 4 consecutive runs on the self-hosted runner: 1 min 55 s to 3 min 12 s, against 3 min 15 s on the hosted runner"
+      },
+      {
+        "name": "publish to Cloudflare",
+        "value": 1,
+        "unit": "min",
+        "how": "Measured with the build on the developer PC"
+      },
+      {
+        "name": "files uploaded in an incremental publish",
+        "value": 10,
+        "unit": "of 78 files",
+        "how": "Measured in the Wrangler upload: only changed files are sent"
+      },
+      {
+        "name": "internationalization data file on Cloudflare",
+        "value": 331,
+        "unit": "KB (zstd)",
+        "how": "Measured in the browser on a temporary Worker: the 1.1 MB file started being compressed once served as application/wasm; the app opened, including offline. Still to repeat on the Azure beta"
+      },
+      {
+        "name": "post-publish verification of production",
+        "value": 21,
+        "unit": "of 21 items",
+        "how": "Script in a clean browser against the production web app: service worker in control, full cache and offline open, among others"
+      },
+      {
+        "name": "reference data file",
+        "value": 1.7,
+        "unit": "MB (gzip)",
+        "how": "Measured on a real Android device: 4.9 MB once decompressed, ready about 3 s after the first screen"
+      }
     ],
     "reevaluationTriggers": [
       "Web above 80 GB/month: reevaluate a CDN from another provider",
       "Firestore near 40 thousand reads/day: reevaluate the cloud database",
-      "Compute charge on OCI during the A1 test: go back to 2 OCPUs and 12 GB"
+      "Compute charge on OCI: go back to 2 OCPUs and 12 GB"
     ]
   },
   "quality": {
     "suites": [
-      { "name": "Core unit and integration (with the emulator-backed tests)", "tool": "xUnit + Firebase Auth Emulator", "target": ".NET", "count": 1695, "note": "1,695 of 1,695 passing on 2026-11-26 with the Firebase emulator running. The emulator-backed tests are skipped when it is not running, as in the CI job, so a CI run reports fewer; they were counted as a separate suite until 2026-11-23 (1,363 plus 82, not re-measured separately since)" },
-      { "name": "Razor components", "tool": "bUnit", "target": ".NET", "count": 1148, "note": "1,148 of 1,148 passing on 2026-11-26" },
-      { "name": "Process automation scripts", "tool": "node:test", "target": "Node", "count": 288, "note": "Cover the CI, cost and VM monitoring tools and the secrets hook; 0 failures" },
-      { "name": "End-to-end on the web", "tool": "Playwright", "target": "Web at 3 widths (phone, tablet, desktop)", "count": 117, "note": "Count not re-measured. On 2026-11-26 a subset of specs at the three widths gave 54 passed, 33 skipped, 0 failures, and the beta user-journey run gave 9 passed" },
-      { "name": "End-to-end on the Windows app", "tool": "Playwright over CDP on WebView2", "target": "Windows", "count": 8, "note": "8 of 8 passing on 2026-11-23" },
-      { "name": "Layout audit on Android", "tool": "Playwright + adb over USB", "target": "Real Android device", "count": 8, "note": "Audited screens: scrolling, off-screen elements, misaligned elements, touch targets below 40 px" }
+      {
+        "name": "Core unit and integration (with the emulator-backed tests)",
+        "tool": "xUnit + Firebase Auth Emulator",
+        "target": ".NET",
+        "count": 1980,
+        "note": "1,980 of 1,980 passing on 2026-12-08 with the Firebase emulator running. The emulator-backed tests are skipped when it is not running, so such a run reports fewer"
+      },
+      {
+        "name": "Razor components",
+        "tool": "bUnit",
+        "target": ".NET",
+        "count": 1403,
+        "note": "1,403 of 1,403 passing on 2026-12-08"
+      },
+      {
+        "name": "Process automation scripts",
+        "tool": "node:test",
+        "target": "Node",
+        "count": 441,
+        "note": "Cover the CI, cost and VM monitoring tools and the hooks; 438 passed, 3 skipped, 0 failures on 2026-12-08"
+      },
+      {
+        "name": "End-to-end on the web",
+        "tool": "Playwright",
+        "target": "Web at 3 widths (phone, tablet, desktop)",
+        "count": 117,
+        "note": "Count not re-measured. On 2026-12-08 the beta user-journey run gave 9 passed"
+      },
+      {
+        "name": "End-to-end on the Windows app",
+        "tool": "Playwright over CDP on WebView2",
+        "target": "Windows",
+        "count": 8,
+        "note": "8 of 8 passing on 2026-11-23"
+      },
+      {
+        "name": "Layout audit on Android",
+        "tool": "Playwright + adb over USB",
+        "target": "Real Android device",
+        "count": 8,
+        "note": "Audited screens: scrolling, off-screen elements, misaligned elements, touch targets below 40 px"
+      },
+      {
+        "name": "End-to-end on the Android app",
+        "tool": "Playwright + adb over USB",
+        "target": "Real Android device",
+        "count": 21,
+        "note": "On 2026-12-08, on Android 8.1: 18 passed, 3 skipped, 0 failures, with the backend emulators"
+      }
     ],
     "practices": [
       "TDD: the test fails for the right reason before the implementation",
@@ -145,7 +641,8 @@
       "Local Firebase (emulators) as the default target; the real project only when the emulator does not respond",
       "A test is labeled flaky only after its class filter has been run 5 to 8 times; two unstable synchronization tests were stabilized this way",
       "Static-analysis findings are fixed in the code (cognitive complexity, unawaited promises); a false positive, such as a public client key or a deliberately invalid test password, is marked with a written justification",
-      "Per-file documentation in a mirror of the tree, with invariants and reasons rather than signatures"
+      "Per-file documentation in a mirror of the tree, with invariants and reasons rather than signatures",
+      "Device tests also run the production configuration, which found two defects the emulator configuration did not show: a stalled download and a suggestion list hidden behind the keyboard"
     ]
   },
   "process": [
@@ -155,7 +652,8 @@
     "Each agent has a model and effort level set by the type of work, and an orchestration step decides what runs in parallel and how to evaluate what comes back",
     "This showcase is updated from a sanitized fact package: the README data blocks and the ADRs are generated by script, and CI (facts, leaks, secrets and SonarQube Cloud) blocks any PR that fails",
     "Each cloud has a versioned file of free-tier quotas, checked against the official source, with an operational limit of 80%",
-    "Cloud operations (publishing, checking resources, costs and quotas) go through an infrastructure agent called by the main session, with mandatory checks and the pitfalls already hit on record"
+    "Cloud operations (publishing, checking resources, costs and quotas) go through an infrastructure agent called by the main session, with mandatory checks and the pitfalls already hit on record",
+    "Mechanical steps (running, waiting, checking, counting, collecting) are done by scripts with parameters; the model is used to interpret the output and decide"
   ],
   "featured": {
     "measurements": [
@@ -178,13 +676,41 @@
     ]
   },
   "roadmap": [
-    { "item": "Custom domain: production on Cloudflare and Azure back to fallback, switched through DNS", "state": "planned" },
-    { "item": "CI with GitHub Actions on the ARM runner: beta and production publishing on the runner (pull-request checks stay on hosted runners)", "state": "implemented" },
-    { "item": "Autonomous agent on the ARM VM, started on demand and blocked from production", "state": "in-test", "condition": "End-to-end acceptance still to be recorded: read-only request, pull request, refused production dispatch, daily limit" },
-    { "item": "Upload sync (outbox to Firestore) with rules tested on the emulator", "state": "planned" },
-    { "item": "Device-to-device download sync with a conflict rule", "state": "planned" },
-    { "item": "Minimal server on Cloud Functions", "state": "published", "condition": "9 functions active in production; a .NET service on the ARM VM stays an option if measured demand requires it" },
-    { "item": "Containerized APIs on OCI behind a Cloudflare Tunnel, admin access over Tailscale, PostgreSQL and Redis", "state": "planned", "condition": "Original topology of this showcase; enters once there is a backend with measured load" },
-    { "item": "AWS and Alibaba Cloud", "state": "discarded", "condition": "Reevaluate at the finops triggers" }
+    {
+      "item": "Custom domain: production on Cloudflare and Azure back to fallback, switched through DNS",
+      "state": "planned"
+    },
+    {
+      "item": "CI with GitHub Actions on the ARM runner: beta and production publishing on the runner (pull-request checks stay on hosted runners)",
+      "state": "implemented"
+    },
+    {
+      "item": "Autonomous agent on the ARM VM, started on demand and blocked from production",
+      "state": "in-test",
+      "condition": "End-to-end acceptance still to be recorded: read-only request, pull request, refused production dispatch, daily limit"
+    },
+    {
+      "item": "Upload sync (outbox to Firestore) with rules tested on the emulator",
+      "state": "published"
+    },
+    {
+      "item": "Device-to-device download sync with a conflict rule",
+      "state": "published"
+    },
+    {
+      "item": "Minimal server on Cloud Functions",
+      "state": "published",
+      "condition": "9 functions active in production; a .NET service on the ARM VM stays an option if measured demand requires it"
+    },
+    {
+      "item": "Containerized APIs on OCI behind a Cloudflare Tunnel, admin access over Tailscale, PostgreSQL and Redis",
+      "state": "planned",
+      "condition": "Original topology of this showcase; enters once there is a backend with measured load"
+    },
+    {
+      "item": "AWS and Alibaba Cloud",
+      "state": "discarded",
+      "condition": "Reevaluate at the finops triggers"
+    }
   ]
 }
